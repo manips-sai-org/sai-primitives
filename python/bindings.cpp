@@ -4,6 +4,7 @@
 
 #include <string>
 
+#include "helper_modules/OTG_6dof_cartesian.h"
 #include "helper_modules/SaiPrimitivesCommonDefinitions.h"
 #include "HapticDeviceController.h"
 #include "POPCBilateralTeleoperation.h"
@@ -54,7 +55,18 @@ PYBIND11_MODULE(sai_primitives_py, m) {
 			   DynamicDecouplingType::FULL_DYNAMIC_DECOUPLING)
 		.value("BOUNDED_INERTIA_ESTIMATES",
 			   DynamicDecouplingType::BOUNDED_INERTIA_ESTIMATES)
+		.value("BOUNDED_CONDITION_NUMBER",
+			   DynamicDecouplingType::BOUNDED_CONDITION_NUMBER)
 		.value("IMPEDANCE", DynamicDecouplingType::IMPEDANCE)
+		.export_values();
+
+	py::enum_<OTG6dofCartesianInterpolationMode>(
+		m, "OTG6dofCartesianInterpolationMode")
+		.value("POSITION_AND_ORIENTATION",
+			   OTG6dofCartesianInterpolationMode::PositionAndOrientation)
+		.value("POSITION_ONLY", OTG6dofCartesianInterpolationMode::PositionOnly)
+		.value("ORIENTATION_ONLY",
+			   OTG6dofCartesianInterpolationMode::OrientationOnly)
 		.export_values();
 
 	py::class_<PIDGains>(m, "PIDGains")
@@ -620,6 +632,20 @@ PYBIND11_MODULE(sai_primitives_py, m) {
 			 py::arg("max_angular_acceleration"), py::arg("max_angular_jerk"))
 		.def("disableInternalOtg", &MotionForceTask::disableInternalOtg)
 		.def("getInternalOtgEnabled", &MotionForceTask::getInternalOtgEnabled)
+		.def("setInternalOtgTrajectoryInterpolationMode",
+			 &MotionForceTask::setInternalOtgTrajectoryInterpolationMode,
+			 py::arg("mode"))
+		.def("getInternalOtgTrajectoryInterpolationMode",
+			 &MotionForceTask::getInternalOtgTrajectoryInterpolationMode)
+		.def("enableInternalOtgPositionAndOrientationInterpolation",
+			 &MotionForceTask::
+				 enableInternalOtgPositionAndOrientationInterpolation)
+		.def("enableInternalOtgPositionInterpolationWithConstantOrientation",
+			 &MotionForceTask::
+				 enableInternalOtgPositionInterpolationWithConstantOrientation)
+		.def("enableInternalOtgOrientationInterpolationWithConstantPosition",
+			 &MotionForceTask::
+				 enableInternalOtgOrientationInterpolationWithConstantPosition)
 		.def("enableInternalOtgTrackingMode",
 			 [](MotionForceTask& task, const double reactiveness,
 				const size_t look_ahead_cycles, const size_t max_iterations) {
@@ -931,6 +957,20 @@ PYBIND11_MODULE(sai_primitives_py, m) {
 			 py::arg("max_angular_acceleration"), py::arg("max_angular_jerk"))
 		.def("disableInternalOtg", &ComMotionTask::disableInternalOtg)
 		.def("getInternalOtgEnabled", &ComMotionTask::getInternalOtgEnabled)
+		.def("setInternalOtgTrajectoryInterpolationMode",
+			 &ComMotionTask::setInternalOtgTrajectoryInterpolationMode,
+			 py::arg("mode"))
+		.def("getInternalOtgTrajectoryInterpolationMode",
+			 &ComMotionTask::getInternalOtgTrajectoryInterpolationMode)
+		.def("enableInternalOtgPositionAndOrientationInterpolation",
+			 &ComMotionTask::
+				 enableInternalOtgPositionAndOrientationInterpolation)
+		.def("enableInternalOtgPositionInterpolationWithConstantOrientation",
+			 &ComMotionTask::
+				 enableInternalOtgPositionInterpolationWithConstantOrientation)
+		.def("enableInternalOtgOrientationInterpolationWithConstantPosition",
+			 &ComMotionTask::
+				 enableInternalOtgOrientationInterpolationWithConstantPosition)
 		.def("enableInternalOtgTrackingMode",
 			 [](ComMotionTask& task, const double reactiveness,
 				const size_t look_ahead_cycles, const size_t max_iterations) {

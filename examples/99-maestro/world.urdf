@@ -1,0 +1,71 @@
+<?xml version="1.0" ?>
+
+<world name="demo_world" gravity="0.0 0.0 -9.81">
+
+	<robot name="PANDA">
+		<model dir="${EXAMPLE_99_FOLDER}" path="panda_arm_simulation.urdf" name="panda" />
+        <origin xyz="0.0 0.0 0.0" rpy="0 0 0"/>
+	</robot>
+
+	<static_object name="base">
+		<origin xyz="0.0 0.0 0.0" rpy="0 0 0" />
+		<visual>
+			<origin xyz="0.0 0.0 -0.006" rpy="0 0 0" />
+			<geometry>
+				<box size="4.0 4.0 0.01" />
+			</geometry>
+			<material name="material">
+				<color rgba="0.1 0.1 0.1 1.0" />
+			</material>
+		</visual>
+		<collision>
+			<origin xyz="0.0 0.0 -0.006" rpy="0 0 0" />
+			<geometry>
+				<box size="4.0 4.0 0.01" />
+			</geometry>
+			<material name="material">
+				<color rgba="0.5 0.5 0.5 1.0" />
+			</material>
+		</collision>
+	</static_object>
+
+    <!-- <static_object name="torso">
+		<origin xyz="0.6 1.050 0.205" rpy="0 0 3.14159" />
+		<visual>
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <geometry>
+                <box size="0.45 0.3 0.55"/>
+            </geometry>
+            <material name="torso_material">
+                <color rgba="0.917647 0.917647 0.917647 1"/>
+            </material>
+    </visual>
+		<collision>
+			<origin xyz="0.0 0.0 -0.006" rpy="0 0 0" />
+			<geometry>
+				<box size="2.0 2.0 0.01" />
+			</geometry>
+			<material name="material">
+				<color rgba="0.5 0.5 0.5 1.0" />
+			</material>
+		</collision>
+	</static_object> -->
+
+	
+	<light name="light1" type="directional">
+		<position xyz="2.0 -2.0 2.0" />
+		<lookat xyz="0.0 0.0 0.0" />
+	</light>
+
+	<light name="light2" type="directional">
+		<position xyz="2.0 2.0 2.0" />
+		<lookat xyz="0.0 0.0 0.0" />
+	</light>
+
+	<camera name="camera">
+		<position xyz="0.0 2.0 0.8" />
+		<vertical xyz="0.0 0.0 0.8" />
+		<lookat xyz="0.0 0.0 0.8" />
+	</camera>
+
+</world>

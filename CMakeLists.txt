@@ -35,7 +35,7 @@ find_package(SAI-MODEL REQUIRED)
 set(RUCKIG_LOCAL_DIR ${PROJECT_SOURCE_DIR}/ruckig)
 set(RUCKIG_INCLUDE_DIR ${RUCKIG_LOCAL_DIR}/include/)
 find_library(
-  RUCKIG_LIBRARIES ruckig
+  RUCKIG_LIBRARIES ruckig  
   PATHS ${RUCKIG_LOCAL_DIR}/build
   NO_DEFAULT_PATH)
 
@@ -67,17 +67,11 @@ set(CONTROLLERS_SOURCE
     ${PROJECT_SOURCE_DIR}/src/tasks/SingularityHandler.cpp
     ${PROJECT_SOURCE_DIR}/src/tasks/ComMotionTask.cpp
     ${PROJECT_SOURCE_DIR}/src/tasks/ComLinearMotionTask.cpp
-    ${PROJECT_SOURCE_DIR}/src/tasks/CentroidalAngularMomentumTask.cpp
     ${PROJECT_SOURCE_DIR}/src/tasks/CentroidalLinearMomentumTask.cpp
+    ${PROJECT_SOURCE_DIR}/src/tasks/CentroidalAngularMomentumTask.cpp
     ${PROJECT_SOURCE_DIR}/src/tasks/MomentumTask.cpp
     ${PROJECT_SOURCE_DIR}/src/HapticDeviceController.cpp
     ${PROJECT_SOURCE_DIR}/src/POPCBilateralTeleoperation.cpp
-)
-
-# add estimators
-set(ESTIMATORS_SOURCE
-    ${PROJECT_SOURCE_DIR}/src/estimators/ActiveObserver.cpp
-    ${PROJECT_SOURCE_DIR}/src/estimators/LatencyAwareContactRenderer.cpp
 )
 
 # add helper modules
@@ -107,7 +101,6 @@ include_directories(
 
 # Create the library
 add_library(sai-primitives STATIC ${CONTROLLERS_SOURCE}
-                                   ${ESTIMATORS_SOURCE}
                                    ${HELPER_MODULES_SOURCE})
 
 set(SAI-PRIMITIVES_LIBRARIES sai-primitives ${RUCKIG_LIBRARIES} 

@@ -5,6 +5,7 @@
 #include <math.h>
 #include <signal.h>
 
+#include <iomanip>
 #include <iostream>
 #include <mutex>
 #include <string>
@@ -70,29 +71,29 @@ int main(int argc, char** argv) {
 	auto sim = make_shared<SaiSimulation::SaiSimulation>(world_file);
 	VectorXd init_q = sim->getJointPositions(robot_name);
 
-	/*
-		Type 2 described in Marcelo's paper 
-	*/
-	init_q(1) = - M_PI / 4;
-	init_q(2) = M_PI / 4 + M_PI / 2;
-	init_q(3) = M_PI / 2;
-	init_q(4) = 0;
-	init_q(5) = M_PI;
-
 	// /*
-	// 	Extended elbow condition 
+	// 	Type 2 described in Marcelo's paper 
 	// */
-	// init_q(1) = 0;
-	// init_q(2) = M_PI / 2;
-	// init_q(3) = 0;
+	// init_q(1) = - M_PI / 4;
+	// init_q(2) = M_PI / 4 + M_PI / 2;
+	// init_q(3) = M_PI / 2;
 	// init_q(4) = 0;
+	// init_q(5) = M_PI;
+
+	/*
+		Extended elbow condition 
+	*/
+	init_q(1) = 0;
+	init_q(2) = M_PI / 2;
+	init_q(3) = 0;
+	init_q(4) = 0;
 
 	sim->setJointPositions(robot_name, init_q);
 
 	// load robots
 	auto robot = make_shared<SaiModel::SaiModel>(robot_file, false);
 	robot->setQ(sim->getJointPositions(robot_name));
-	robot->updateModel();
+	robot->updateModel(true);
 
 	// intitialize global torques variables
 	ui_torques = VectorXd::Zero(robot->dof());
@@ -130,7 +131,7 @@ int main(int argc, char** argv) {
 void control(shared_ptr<SaiModel::SaiModel> robot,
 			 shared_ptr<SaiSimulation::SaiSimulation> sim) {
 	// update robot model and initialize control vectors
-	robot->updateModel();
+	robot->updateModel(true);
 	int dof = robot->dof();
 	MatrixXd N_prec = MatrixXd::Identity(dof, dof);
 
@@ -184,6 +185,52 @@ void control(shared_ptr<SaiModel::SaiModel> robot,
 	VectorXd initial_q = robot->q();
     joint_task->setGoalPosition(initial_q);
 
+	{
+		auto initial_motion_force_task =
+			make_unique<SaiPrimitives::MotionForceTask>(
+				robot, link_name, compliant_frame);
+		initial_motion_force_task->setSingularityHandlingGains(15, 15);
+		initial_motion_force_task->setBoundedInertiaEstimateThreshold(0, 0);
+
+		MatrixXd initial_N_prec = MatrixXd::Identity(dof, dof);
+		initial_motion_force_task->updateTaskModel(initial_N_prec);
+		robot->updateModel(true);
+
+		const auto& singularities =
+			initial_motion_force_task->getSingularityHandler().getActiveSingularities();
+		const vector<MatrixXd> kinematic_hessian =
+			robot->getJacobianDerivative(
+				link_name, compliant_frame.translation());
+
+		const ios::fmtflags old_flags = cout.flags();
+		const streamsize old_precision = cout.precision();
+		cout << fixed << setprecision(8);
+		if (singularities.empty()) {
+			cout << "Initial v_s^T H(q) v_s: no active singular directions"
+				 << endl;
+		} else {
+			for (size_t i = 0; i < singularities.size(); ++i) {
+				const VectorXd& v_s = singularities[i].v;
+				if (kinematic_hessian.size() != static_cast<size_t>(dof) ||
+					v_s.size() != dof ||
+					kinematic_hessian.empty() ||
+					kinematic_hessian[0].cols() != dof) {
+					cout << "Initial v_s^T H(q) v_s [" << i
+						 << "]: dimension mismatch" << endl;
+					continue;
+				}
+				VectorXd vs_H_vs = VectorXd::Zero(kinematic_hessian[0].rows());
+				for (int j = 0; j < dof; ++j) {
+					vs_H_vs += v_s(j) * (kinematic_hessian[j] * v_s);
+				}
+				cout << "Initial v_s^T H(q) v_s [" << i
+					 << "]: " << vs_H_vs.transpose() << endl;
+			}
+		}
+		cout.flags(old_flags);
+		cout.precision(old_precision);
+	}
+
 	int state = GO_TO_SINGULARITY;
 	double start_time = 0;
 	Vector3d starting_ee_pos;
@@ -201,7 +248,7 @@ void control(shared_ptr<SaiModel::SaiModel> robot,
 		// read joint positions, velocities, update model
 		robot->setQ(sim->getJointPositions(robot_name));
 		robot->setDq(sim->getJointVelocities(robot_name));
-		robot->updateModel();
+		robot->updateModel(true);
 
 		// update kinematics
 		Vector3d ee_pos = robot->position(link_name, compliant_frame.translation());

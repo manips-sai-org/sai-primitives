@@ -253,7 +253,7 @@ int main(int argc, char** argv) {
 	auto robot = make_shared<SaiModel::SaiModel>(robot_file, false);
 	robot->setTRobotBase(sim->getRobotBaseTransform(robot_name));
 	robot->setQ(sim->getJointPositions(robot_name));
-	robot->updateModel();
+	robot->updateModel(true);
 
 	const Vector3d initial_position =
 		robot->positionInWorld(link_name, controlPointInLink());
@@ -297,7 +297,7 @@ int main(int argc, char** argv) {
 
 void control(shared_ptr<SaiModel::SaiModel> robot,
 			 shared_ptr<SaiSimulation::SaiSimulation> sim) {
-	robot->updateModel();
+	robot->updateModel(true);
 
 	const Vector3d pos_in_link = controlPointInLink();
 	const Affine3d compliant_frame = Affine3d(Translation3d(pos_in_link));
@@ -347,7 +347,7 @@ void control(shared_ptr<SaiModel::SaiModel> robot,
 
 		robot->setQ(sim->getJointPositions(robot_name));
 		robot->setDq(sim->getJointVelocities(robot_name));
-		robot->updateModel();
+		robot->updateModel(true);
 
 		robot_controller->updateControllerTaskModels();
 

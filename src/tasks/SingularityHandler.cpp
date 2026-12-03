@@ -12,6 +12,7 @@
 #include "SingularityHandler.h"
 
 #include <cmath>
+#include <stdexcept>
 
 namespace {
     constexpr double kNormalizationTol = 1e-12;
@@ -231,6 +232,17 @@ namespace {
     MatrixXd lltInverse(const MatrixXd& A_inv) {
         return A_inv.llt().solve(MatrixXd::Identity(A_inv.rows(), A_inv.rows()));
     }
+
+    MatrixXd symmetrize(const MatrixXd& A) {
+        return 0.5 * (A + A.transpose());
+    }
+
+    MatrixXd symmetricPseudoInverse(
+        const MatrixXd& A,
+        const double tolerance) {
+        return SaiModel::computePseudoInverse(symmetrize(A), tolerance);
+    }
+
 }
 
 namespace SaiPrimitives {
@@ -522,8 +534,8 @@ SingularityHandler::SingularityHandler(
     setSingularityHandlingGains(
         DefaultParameters::kv_type_1, 
         DefaultParameters::kv_type_2);
-    setDynamicDecouplingType(BOUNDED_INERTIA_ESTIMATES);
-	setBoundedInertiaEstimateThreshold(
+    setDynamicDecouplingType(BOUNDED_CONDITION_NUMBER);
+    setBoundedInertiaEstimateThreshold(
         DefaultParameters::bie_threshold, 
         DefaultParameters::singular_bie_threshold);
     
@@ -586,7 +598,12 @@ void SingularityHandler::updateTaskModel(MatrixXd& projected_jacobian, const Mat
     // task range decomposition
     _N_prec = N_prec;
     _projected_jacobian = projected_jacobian;
-    const MatrixXd M_inv = _robot->MInv();
+    const bool use_bounded_condition_number =
+        _dynamic_decoupling_type == BOUNDED_CONDITION_NUMBER;
+    const MatrixXd& M_inv =
+        use_bounded_condition_number
+            ? _robot->MRegInv()
+            : _robot->MInv();
 
     // compute eigen-decomposition of task inertia matrix 
     _eig_solver.compute(projected_jacobian * M_inv * projected_jacobian.transpose());
@@ -644,7 +661,10 @@ void SingularityHandler::updateTaskModel(MatrixXd& projected_jacobian, const Mat
         _task_range_ns = _svd_U.leftCols(_task_rank); 
         _projected_jacobian_ns = _task_range_ns.transpose() * projected_jacobian;
         SaiModel::OpSpaceMatrices ns_matrices =
-            _robot->operationalSpaceMatrices(_projected_jacobian_ns);
+            use_bounded_condition_number
+                ? operationalSpaceMatricesWithMassInverse(
+                      _projected_jacobian_ns, M_inv, _s_abs_tol)
+                : _robot->operationalSpaceMatrices(_projected_jacobian_ns);
         _Lambda_ns = ns_matrices.Lambda;
         _Jbar_ns = ns_matrices.Jbar;
         _N_ns = ns_matrices.N;
@@ -676,7 +696,10 @@ void SingularityHandler::updateTaskModel(MatrixXd& projected_jacobian, const Mat
                 _task_range_ns = _svd_U.leftCols(i);
                 _projected_jacobian_ns = _task_range_ns.transpose() * projected_jacobian;
                 SaiModel::OpSpaceMatrices ns_matrices =
-                    _robot->operationalSpaceMatrices(_projected_jacobian_ns);
+                    use_bounded_condition_number
+                        ? operationalSpaceMatricesWithMassInverse(
+                              _projected_jacobian_ns, M_inv, _s_abs_tol)
+                        : _robot->operationalSpaceMatrices(_projected_jacobian_ns);
                 _Lambda_ns = ns_matrices.Lambda;
                 _Jbar_ns = ns_matrices.Jbar;
                 _N_ns = ns_matrices.N;
@@ -712,7 +735,10 @@ void SingularityHandler::updateTaskModel(MatrixXd& projected_jacobian, const Mat
                 _task_range_ns = _svd_U.leftCols(_task_rank); 
                 _projected_jacobian_ns = _task_range_ns.transpose() * projected_jacobian;
                 SaiModel::OpSpaceMatrices ns_matrices =
-                    _robot->operationalSpaceMatrices(_projected_jacobian_ns);
+                    use_bounded_condition_number
+                        ? operationalSpaceMatricesWithMassInverse(
+                              _projected_jacobian_ns, M_inv, _s_abs_tol)
+                        : _robot->operationalSpaceMatrices(_projected_jacobian_ns);
                 _Lambda_ns = ns_matrices.Lambda;
                 _Jbar_ns = ns_matrices.Jbar;
                 _N_ns = ns_matrices.N;
@@ -759,7 +785,10 @@ void SingularityHandler::updateTaskModel(MatrixXd& projected_jacobian, const Mat
     } else {
         _posture_projected_jacobian = _joint_task_range_s.transpose() * _N_ns * N_prec;
         SaiModel::OpSpaceMatrices op_space_matrices =
-            _robot->operationalSpaceMatrices(_posture_projected_jacobian);
+            use_bounded_condition_number
+                ? operationalSpaceMatricesWithMassInverse(
+                      _posture_projected_jacobian, M_inv, _s_abs_tol)
+                : _robot->operationalSpaceMatrices(_posture_projected_jacobian);
         _Lambda_sjs = op_space_matrices.Lambda;
         _N = op_space_matrices.N * _N_ns;
         _N_sjs_init = _N_ns * N_prec;
@@ -776,6 +805,31 @@ void SingularityHandler::updateTaskModel(MatrixXd& projected_jacobian, const Mat
         case IMPEDANCE: {
             _Lambda_ns_modified = MatrixXd::Identity(_task_range_ns.cols(), _task_range_ns.cols());
             _Lambda_s_modified = MatrixXd::Identity(_task_range_s.cols(), _task_range_s.cols());
+            break;
+        }
+
+        case BOUNDED_CONDITION_NUMBER: {
+            const MatrixXd& M_inv_bounded = _robot->MRegInv();
+
+            if (!_task_range_ns.isZero(1e-8)) {
+                const MatrixXd Lambda_inv =
+                    _projected_jacobian_ns * M_inv_bounded *
+                    _projected_jacobian_ns.transpose();
+                _Lambda_ns_modified =
+                    symmetricPseudoInverse(Lambda_inv, _s_abs_tol);
+            } else {
+                _Lambda_ns_modified = _Lambda_ns;
+            }
+
+            if (!_task_range_s.isZero(1e-8)) {
+                const MatrixXd Lambda_inv =
+                    _projected_jacobian_s * M_inv_bounded *
+                    _projected_jacobian_s.transpose();
+                _Lambda_s_modified =
+                    symmetricPseudoInverse(Lambda_inv, _s_abs_tol);
+            } else {
+                _Lambda_s_modified = _Lambda_s;
+            }
             break;
         }
 
@@ -1183,12 +1237,19 @@ VectorXd SingularityHandler::computeTorques(const VectorXd& unit_mass_force, con
             }
         } 
 
+        const bool use_bounded_condition_number =
+            _dynamic_decoupling_type == BOUNDED_CONDITION_NUMBER;
+        const MatrixXd& M_inv =
+            use_bounded_condition_number
+                ? _robot->MRegInv()
+                : _robot->MInv();
+
         {
             // experimental
             if (_is_in_singularity) {
                 // debug for experimental baseline
                 _unmodified_singular_task_torques = _projected_jacobian_s.transpose() * 
-                                                        ((_projected_jacobian_s * _robot->MInv() * _projected_jacobian_s.transpose()).inverse() * 
+                                                        ((_projected_jacobian_s * M_inv * _projected_jacobian_s.transpose()).inverse() *
                                                         _task_range_s.transpose() * unit_mass_force + 
                                                         _task_range_s.transpose() * force_related_terms);
             }
@@ -1206,7 +1267,6 @@ VectorXd SingularityHandler::computeTorques(const VectorXd& unit_mass_force, con
         Matrix3d curr_ori = _robot->rotation(_link_name, _compliant_frame.linear());
         VectorXd unit_torques = VectorXd::Zero(_dof);
         VectorXd singular_joint_task_torques = VectorXd::Zero(_dof);
-        const MatrixXd M_inv = _robot->MInv();
         const VectorXd& dq = _robot->dq();
 
         const VectorXd total_force_moment = unit_mass_force + force_related_terms;
@@ -1330,7 +1390,11 @@ VectorXd SingularityHandler::computeTorques(const VectorXd& unit_mass_force, con
 
             // compute torques and forward compensate disturbance torques for multi-singularity hierarchy
             MatrixXd sjs_jacobian = _active_singularities[ind].v.transpose() * N_prec;
-            SaiModel::OpSpaceMatrices op_matrices = _robot->operationalSpaceMatrices(sjs_jacobian);
+            SaiModel::OpSpaceMatrices op_matrices =
+                use_bounded_condition_number
+                    ? operationalSpaceMatricesWithMassInverse(
+                          sjs_jacobian, M_inv, _s_abs_tol)
+                    : _robot->operationalSpaceMatrices(sjs_jacobian);
             MatrixXd Lambda_sjs_modified = op_matrices.Lambda;
             if (_dynamic_decoupling_type == BOUNDED_INERTIA_ESTIMATES) { 
                 MatrixXd Lambda_inv_BIE = sjs_jacobian * _M_inv_BIE_SINGULARITY * sjs_jacobian.transpose();

@@ -112,7 +112,7 @@ public:
         static constexpr double xtol_abs = 1e-3;
         static constexpr double max_time = 0.1;  // ms
         static constexpr int type_1_search_max_iter = 50;
-        static constexpr double degenerate_singular_value_spacing = 5e-2;
+        static constexpr double degenerate_singular_value_spacing = 1e-2;
         static constexpr double type_1_search_tol = 1e-6;  // singular value tolerance for {u, v} disassociation
         static constexpr double type_1_step_size_for_line_search = 10 * M_PI / 180;  // to determine motion direction for towards/away from type 1 singularity 
         static constexpr double type_1_vel_ramp_factor = 2;
@@ -178,7 +178,6 @@ public:
 
     void setBoundedInertiaEstimateThreshold(
         const double threshold) {
-
 		if (threshold < 0){
 			_bie_threshold = 0;
 		}
@@ -240,6 +239,10 @@ public:
 
     const MatrixXd& getNonSingularTaskRange() const {
         return _task_range_ns;
+    }
+
+    const MatrixXd& getNonSingularNullspace() const {
+        return _N_ns;
     }
 
     // singular joint space containers

@@ -36,12 +36,12 @@ namespace SaiPrimitives {
 
 class ComMotionTask : public TemplateTask {
 
-struct DefaultParameters {
-	static constexpr DynamicDecouplingType dynamic_decoupling_type =
-		DynamicDecouplingType::BOUNDED_INERTIA_ESTIMATES;
-	static constexpr double bie_threshold = 0.15;
-	static constexpr double s_abs_tol = 1e-4;
-};
+	struct DefaultParameters {
+		static constexpr DynamicDecouplingType dynamic_decoupling_type =
+			DynamicDecouplingType::BOUNDED_CONDITION_NUMBER;
+		static constexpr double bie_threshold = 0.15;
+		static constexpr double s_abs_tol = 1e-4;
+	};
 
 
 public:
@@ -330,6 +330,28 @@ public:
 	bool getInternalOtgEnabled() const { return _use_internal_otg_flag; }
 
 	const OTG_6dof_cartesian& getInternalOtg() const { return *_otg; }
+
+	void setInternalOtgTrajectoryInterpolationMode(
+		const OTG6dofCartesianInterpolationMode mode) {
+		_otg->setTrajectoryInterpolationMode(mode);
+	}
+
+	OTG6dofCartesianInterpolationMode
+	getInternalOtgTrajectoryInterpolationMode() const {
+		return _otg->getTrajectoryInterpolationMode();
+	}
+
+	void enableInternalOtgPositionAndOrientationInterpolation() {
+		_otg->enablePositionAndOrientationInterpolation();
+	}
+
+	void enableInternalOtgPositionInterpolationWithConstantOrientation() {
+		_otg->enablePositionInterpolationWithConstantOrientation();
+	}
+
+	void enableInternalOtgOrientationInterpolationWithConstantPosition() {
+		_otg->enableOrientationInterpolationWithConstantPosition();
+	}
 
 	/**
 	 * @brief Enables Ruckig tracking mode for the internal OTG.
@@ -735,7 +757,7 @@ private:
 	bool _are_pos_gains_isotropic;	// defaults to true
 	bool _are_ori_gains_isotropic;	// defaults to true
 
-	// dynamic decoupling type, defaults to BOUNDED_INERTIA_ESTIMATES
+	// dynamic decoupling type, defaults to BOUNDED_CONDITION_NUMBER
 	DynamicDecouplingType _dynamic_decoupling_type;
 
 	// model quantities

@@ -22,6 +22,12 @@ namespace SaiPrimitives {
 
 typedef Matrix<double, 6, 1> Vector6d;
 
+enum class OTG6dofCartesianInterpolationMode {
+	PositionAndOrientation,
+	PositionOnly,
+	OrientationOnly,
+};
+
 class OTG_6dof_cartesian {
 public:
 	/**
@@ -331,6 +337,40 @@ public:
 	}
 
 	/**
+	 * @brief Sets which Cartesian components are interpolated by OTG.
+	 *
+	 * PositionOnly keeps the orientation trajectory fixed at the current
+	 * desired orientation while interpolating position. OrientationOnly keeps
+	 * the position trajectory fixed at the current desired position while
+	 * interpolating orientation.
+	 */
+	void setTrajectoryInterpolationMode(
+		const OTG6dofCartesianInterpolationMode mode);
+
+	/// @brief Getter for the current Cartesian interpolation mode.
+	OTG6dofCartesianInterpolationMode getTrajectoryInterpolationMode() const {
+		return _trajectory_interpolation_mode;
+	}
+
+	/// @brief Interpolate both position and orientation.
+	void enablePositionAndOrientationInterpolation() {
+		setTrajectoryInterpolationMode(
+			OTG6dofCartesianInterpolationMode::PositionAndOrientation);
+	}
+
+	/// @brief Interpolate position while holding orientation constant.
+	void enablePositionInterpolationWithConstantOrientation() {
+		setTrajectoryInterpolationMode(
+			OTG6dofCartesianInterpolationMode::PositionOnly);
+	}
+
+	/// @brief Interpolate orientation while holding position constant.
+	void enableOrientationInterpolationWithConstantPosition() {
+		setTrajectoryInterpolationMode(
+			OTG6dofCartesianInterpolationMode::OrientationOnly);
+	}
+
+	/**
 	 * @brief      Runs the trajectory generation to compute the next desired
 	 * state. Should be called once per control loop
 	 *
@@ -386,6 +426,9 @@ private:
 	InputParameter<6, EigenVector> _input;
 	/// @brief the output parameters for the ruckig trajectory generator
 	OutputParameter<6, EigenVector> _output;
+	/// @brief controls which Cartesian components are interpolated
+	OTG6dofCartesianInterpolationMode _trajectory_interpolation_mode =
+		OTG6dofCartesianInterpolationMode::PositionAndOrientation;
 };
 
 } /* namespace SaiPrimitives */

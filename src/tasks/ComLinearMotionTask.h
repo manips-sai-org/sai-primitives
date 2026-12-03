@@ -26,12 +26,12 @@ namespace SaiPrimitives {
 
 class ComLinearMotionTask : public TemplateTask {
 
-struct DefaultParameters {
-	static constexpr DynamicDecouplingType dynamic_decoupling_type =
-		DynamicDecouplingType::BOUNDED_INERTIA_ESTIMATES;
-	static constexpr double bie_threshold = 0.15;
-	static constexpr double s_abs_tol = 1e-4;
-};
+	struct DefaultParameters {
+		static constexpr DynamicDecouplingType dynamic_decoupling_type =
+			DynamicDecouplingType::BOUNDED_CONDITION_NUMBER;
+		static constexpr double bie_threshold = 0.15;
+		static constexpr double s_abs_tol = 1e-4;
+	};
 
 public:
 	ComLinearMotionTask(

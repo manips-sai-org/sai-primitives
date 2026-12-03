@@ -255,9 +255,14 @@ void JointTask::updateTaskModel(const MatrixXd& N_prec) {
 		return;
 	}
 
+	const MatrixXd task_jacobian =
+		_current_task_range.transpose() * _projected_jacobian;
 	SaiModel::OpSpaceMatrices op_space_matrices =
-		getConstRobotModel()->operationalSpaceMatrices(
-			_current_task_range.transpose() * _projected_jacobian);
+		_dynamic_decoupling_type == BOUNDED_CONDITION_NUMBER
+			? operationalSpaceMatricesWithMassInverse(
+				  task_jacobian, getConstRobotModel()->MRegInv(),
+				  DefaultParameters::singularity_bound)
+			: getConstRobotModel()->operationalSpaceMatrices(task_jacobian);
 	_M_partial = op_space_matrices.Lambda;
 	_N = op_space_matrices.N;
 
@@ -283,6 +288,19 @@ void JointTask::updateTaskModel(const MatrixXd& N_prec) {
 			break;
 		}
 
+		case BOUNDED_CONDITION_NUMBER: {
+			const MatrixXd& M_inv_bounded =
+				getConstRobotModel()->MRegInv();
+			MatrixXd Lambda_inv =
+				_current_task_range.transpose() * _projected_jacobian *
+				M_inv_bounded * _projected_jacobian.transpose() *
+				_current_task_range;
+			_M_partial_modified =
+				Lambda_inv.llt().solve(
+					MatrixXd::Identity(Lambda_inv.rows(), Lambda_inv.rows()));
+			break;
+		}
+
 		case IMPEDANCE: {
 			_M_partial_modified = MatrixXd::Identity(
 				_current_task_range.cols(), _current_task_range.cols());
@@ -301,10 +319,14 @@ void JointTask::updateTaskModel(const MatrixXd& N_prec) {
 
 VectorXd JointTask::computeTorques(const Eigen::VectorXd& tau_prec) {
 	VectorXd task_torques = computeTorques();
+	const MatrixXd& M_inv =
+		_dynamic_decoupling_type == BOUNDED_CONDITION_NUMBER
+			? getConstRobotModel()->MRegInv()
+			: getConstRobotModel()->MInv();
 	VectorXd disturbance_compensation =
 		_projected_jacobian.transpose() * _current_task_range * _M_partial *
 		_current_task_range.transpose() * _joint_selection *
-		getConstRobotModel()->MInv() * tau_prec;
+		M_inv * tau_prec;
 	return task_torques - disturbance_compensation;
 }
 

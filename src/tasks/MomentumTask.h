@@ -30,7 +30,7 @@ public:
 	struct DefaultParameters {
 		static constexpr double kp = 50.0;
 		static constexpr DynamicDecouplingType dynamic_decoupling_type =
-			DynamicDecouplingType::BOUNDED_INERTIA_ESTIMATES;
+			DynamicDecouplingType::BOUNDED_CONDITION_NUMBER;
 		static constexpr double bie_threshold = 0.1;
 		static constexpr double task_range_basis_tol = 1e-2;
 	};

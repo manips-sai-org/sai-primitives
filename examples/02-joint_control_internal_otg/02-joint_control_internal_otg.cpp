@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
 	auto robot = make_shared<SaiModel::SaiModel>(robot_file, false);
 	// update robot model from simulation configuration
 	robot->setQ(sim->getJointPositions(robot_name));
-	robot->updateModel();
+	robot->updateModel(true);
 
 	// initial values for torques
 	UI_interaction_torques.setZero(robot->dof());
@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
 void control(shared_ptr<SaiModel::SaiModel> robot,
 			 shared_ptr<SaiSimulation::SaiSimulation> sim) {
 	// update robot model and initialize control vectors
-	robot->updateModel();
+	robot->updateModel(true);
 	int dof = robot->dof();
 	MatrixXd N_prec = MatrixXd::Identity(dof, dof);
 
@@ -140,7 +140,7 @@ void control(shared_ptr<SaiModel::SaiModel> robot,
 		// model
 		robot->setQ(sim->getJointPositions(robot_name));
 		robot->setDq(sim->getJointVelocities(robot_name));
-		robot->updateModel();
+		robot->updateModel(true);
 
 		// update task model
 		N_prec.setIdentity(dof, dof);

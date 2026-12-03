@@ -526,7 +526,7 @@ void runControl(shared_ptr<SaiSimulation::SaiSimulation> sim) {
 	robot->setTRobotBase(T_world_robot);
 	robot->setQ(sim->getJointPositions(robot_name));
 	robot->setDq(sim->getJointVelocities(robot_name));
-	robot->updateModel();
+	robot->updateModel(true);
 
 	cout << "\nLatency-aware haptic contact rendering example." << endl;
 	cout << "The haptic controller homes the device, then maps device motion "
@@ -628,7 +628,7 @@ void runControl(shared_ptr<SaiSimulation::SaiSimulation> sim) {
 
 		robot->setQ(sim->getJointPositions(robot_name));
 		robot->setDq(sim->getJointVelocities(robot_name));
-		robot->updateModel();
+		robot->updateModel(true);
 
 		robot_controller->updateControllerTaskModels();
 

@@ -33,7 +33,7 @@ public:
 		static constexpr double kv = 14.0;
 		static constexpr double ki = 0.0;
 		static constexpr DynamicDecouplingType dynamic_decoupling_type =
-			DynamicDecouplingType::BOUNDED_INERTIA_ESTIMATES;
+			DynamicDecouplingType::BOUNDED_CONDITION_NUMBER;
 		static constexpr double bie_threshold = 0.1;
 		static constexpr bool use_internal_otg = true;
 		static constexpr bool internal_otg_jerk_limited = false;
@@ -567,7 +567,7 @@ private:
 	MatrixXd _M_partial_modified;  // modified mass matrix according to the
 								   // decoupling type
 	DynamicDecouplingType
-		_dynamic_decoupling_type;  // defaults to BOUNDED_INERTIA_ESTIMATES. See
+		_dynamic_decoupling_type;  // defaults to BOUNDED_CONDITION_NUMBER. See
 								   // the enum for more details
 	double _bie_threshold;		   // threshold for the bounded inertia estimate
 								   // decoupling type

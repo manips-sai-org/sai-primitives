@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
 	// load robot and plate
 	auto robot = make_shared<SaiModel::SaiModel>(robot_file);
 	robot->setQ(sim->getJointPositions(robot_name));
-	robot->updateModel();
+	robot->updateModel(true);
 
 	// load plate
 	auto plate = make_shared<SaiModel::SaiModel>(plate_file);
@@ -128,7 +128,7 @@ void control(shared_ptr<SaiModel::SaiModel> robot,
 	int state = GO_TO_CONTACT;
 
 	// update robot model and initialize control vectors
-	robot->updateModel();
+	robot->updateModel(true);
 	int dof = robot->dof();
 
 	// Position plus orientation task
@@ -164,7 +164,7 @@ void control(shared_ptr<SaiModel::SaiModel> robot,
 		// read joint positions, velocities, update model
 		robot->setQ(sim->getJointPositions(robot_name));
 		robot->setDq(sim->getJointVelocities(robot_name));
-		robot->updateModel();
+		robot->updateModel(true);
 
 		// update force sensor values (needs to be the force applied by the
 		// robot to the environment, in sensor frame)

@@ -16,6 +16,21 @@ using namespace Eigen;
 
 namespace SaiPrimitives {
 
+namespace {
+
+void resetIntegratedErrorOnZeroCrossing(
+	const Vector3d& previous_error,
+	const Vector3d& current_error,
+	Vector3d& integrated_error) {
+	for (int i = 0; i < 3; ++i) {
+		if (previous_error(i) * current_error(i) < 0.0) {
+			integrated_error(i) = 0.0;
+		}
+	}
+}
+
+}  // namespace
+
 MotionForceTask::MotionForceTask(
 	std::shared_ptr<SaiModel::SaiModel>& robot, const string& link_name,
 	const Affine3d& compliant_frame, const std::string& task_name,
@@ -325,7 +340,10 @@ void MotionForceTask::updateTaskModel(const MatrixXd& N_prec) {
 
 VectorXd MotionForceTask::computeTorques(const Eigen::VectorXd& tau_prec) {
 	const auto robot = getConstRobotModel();
-	const MatrixXd M_inv = robot->MInv();
+	const MatrixXd& M_inv =
+		_dynamic_decoupling_type == BOUNDED_CONDITION_NUMBER
+			? robot->MRegInv()
+			: robot->MInv();
 
 	VectorXd task_torques = computeTorques();
 	VectorXd disturbance_compensation = VectorXd::Zero(robot->dof());
@@ -401,9 +419,8 @@ VectorXd MotionForceTask::computeTorques() {
 
 		// handle zero-crossing reset
 		if (_zero_force_crossing_flag) {
-			if (_prev_force_error(0) * curr_force_error(0) < 0) _integrated_force_error(0) = 0;
-			if (_prev_force_error(1) * curr_force_error(1) < 0) _integrated_force_error(1) = 0;
-			if (_prev_force_error(2) * curr_force_error(2) < 0) _integrated_force_error(2) = 0;
+			resetIntegratedErrorOnZeroCrossing(
+				_prev_force_error, curr_force_error, _integrated_force_error);
 		}
 
 		_prev_force_error = curr_force_error;
@@ -449,9 +466,9 @@ VectorXd MotionForceTask::computeTorques() {
 
 		// handle zero-crossing reset
 		if (_zero_moment_crossing_flag) {
-			if (_prev_moment_error(0) * curr_moment_error(0) < 0) _integrated_moment_error(0) = 0;
-			if (_prev_moment_error(1) * curr_moment_error(1) < 0) _integrated_moment_error(1) = 0;
-			if (_prev_moment_error(2) * curr_moment_error(2) < 0) _integrated_moment_error(2) = 0;
+			resetIntegratedErrorOnZeroCrossing(
+				_prev_moment_error, curr_moment_error,
+				_integrated_moment_error);
 		}
 
 		_prev_moment_error = curr_moment_error;
@@ -495,13 +512,19 @@ VectorXd MotionForceTask::computeTorques() {
 
 		_handle_singularity_exit = true;
 
+		// Keep both initial limits positive, including recovery from rest.
+		const double max_linear_velocity = std::max(
+			_current_linear_velocity.norm() * DefaultParameters::singularity_exit_velocity_scaling,
+			DefaultParameters::singularity_exit_min_linear_velocity);
+		const double max_angular_velocity = std::max(
+			_current_angular_velocity.norm() * DefaultParameters::singularity_exit_velocity_scaling,
+			DefaultParameters::singularity_exit_min_angular_velocity);
+
 		// enable velocity saturation if not enabled
 		// if current velocity is different original velocity saturation value, then ramp up or down based on acceleration rates 
-		// if previously not in velocity saturated mode, keep the exiting velocity as the saturation velocity
+		// if previously unsaturated, start from the floored measured speeds
 		if (!_use_velocity_saturation_flag) {
 
-			double max_linear_velocity = _current_linear_velocity.norm() * DefaultParameters::singularity_exit_velocity_scaling;
-			double max_angular_velocity = _current_angular_velocity.norm() * DefaultParameters::singularity_exit_velocity_scaling;
 			enableVelocitySaturation(max_linear_velocity, max_angular_velocity);
 			
 			// set operating velocity targets if larger than exiting velocity
@@ -521,9 +544,6 @@ VectorXd MotionForceTask::computeTorques() {
 			_prev_velocity_saturation = false;
 
 		} else {
-		
-			double max_linear_velocity = _current_linear_velocity.norm() * DefaultParameters::singularity_exit_velocity_scaling;
-			double max_angular_velocity = _current_angular_velocity.norm() * DefaultParameters::singularity_exit_velocity_scaling;
 
 			// set operating velocity targets to default velocity 
 			_prev_linear_saturation_velocity = _linear_saturation_velocity;
@@ -531,7 +551,7 @@ VectorXd MotionForceTask::computeTorques() {
 			_goal_interpolation_linear_velocity = _prev_linear_saturation_velocity;
 			_goal_interpolation_angular_velocity = _prev_angular_saturation_velocity;
 
-			// set saturation velocity to current velocity
+			// start recovery from the floored measured speeds
 			enableVelocitySaturation(max_linear_velocity, max_angular_velocity);
 			
 			// store previous saturation setting
@@ -621,14 +641,30 @@ VectorXd MotionForceTask::computeTorques() {
 	}
 
 	// linear motion
+	Vector3d curr_position_error =
+		sigma_position * (_current_position - _desired_position);
+
+	// handle zero-crossing reset
+	if (_zero_position_crossing_flag) {
+		resetIntegratedErrorOnZeroCrossing(
+			_prev_position_error, curr_position_error,
+			_integrated_position_error);
+	}
+	_prev_position_error = curr_position_error;
+
 	// update integrated error for I term
-	_integrated_position_error += sigma_position *
-								  (_current_position - _desired_position) *
-								  getLoopTimestep();
+	_integrated_position_error += curr_position_error * getLoopTimestep();
 
 	// final contribution
 	if (_use_velocity_saturation_flag) {
 		const Matrix3d kv_pos_inv = SaiModel::computePseudoInverse(_kv_pos);
+		// Automatic singularity-exit recovery limits the tracking correction.
+		// Preserve the moving reference velocity (including an OTG sample) so
+		// recovery does not replace trajectory tracking with a static-target servo.
+		// Explicit velocity-saturation mode keeps its absolute velocity limit.
+		const Vector3d tracking_velocity =
+			_handle_singularity_exit && !_prev_velocity_saturation
+				? _desired_linear_velocity : Vector3d::Zero();
 		_desired_linear_velocity =
 			-_kp_pos * kv_pos_inv * sigma_position *
 				(_current_position - _desired_position) -
@@ -637,6 +673,7 @@ VectorXd MotionForceTask::computeTorques() {
 			_desired_linear_velocity *=
 				_linear_saturation_velocity / _desired_linear_velocity.norm();
 		}
+		_desired_linear_velocity += tracking_velocity;
 		position_related_force =
 			sigma_position *
 			(_desired_linear_acceleration -
@@ -656,19 +693,37 @@ VectorXd MotionForceTask::computeTorques() {
 		sigma_orientation *
 		SaiModel::orientationError(_desired_orientation, _current_orientation);
 
+	// handle zero-crossing reset
+	if (_zero_orientation_crossing_flag) {
+		resetIntegratedErrorOnZeroCrossing(
+			_prev_orientation_error, step_orientation_error,
+			_integrated_orientation_error);
+	}
+	_prev_orientation_error = step_orientation_error;
+
 	// update integrated error for I term
 	_integrated_orientation_error += step_orientation_error * getLoopTimestep();
 
 	// final contribution
 	if (_use_velocity_saturation_flag) {
 		const Matrix3d kv_ori_inv = SaiModel::computePseudoInverse(_kv_ori);
+		// Match linear recovery: limit the correction relative to the moving
+		// reference. Explicit saturation still limits the combined command.
+		const bool automatic_exit_recovery =
+			_handle_singularity_exit && !_prev_velocity_saturation;
+		const Vector3d tracking_velocity = automatic_exit_recovery
+			? _desired_angular_velocity : Vector3d::Zero();
+		const Vector3d angular_feedforward =
+			!automatic_exit_recovery && _angular_velocity_feedforward_in_saturation_enabled
+				? _desired_angular_velocity : Vector3d::Zero();
 		_desired_angular_velocity =
-			-_kp_ori * kv_ori_inv * step_orientation_error -
+			angular_feedforward - _kp_ori * kv_ori_inv * step_orientation_error -
 			_ki_ori * kv_ori_inv * _integrated_orientation_error;
 		if (_desired_angular_velocity.norm() > _angular_saturation_velocity) {
 			_desired_angular_velocity *=
 				_angular_saturation_velocity / _desired_angular_velocity.norm();
 		}
+		_desired_angular_velocity += tracking_velocity;
 		orientation_related_force =
 			sigma_orientation *
 			(_desired_angular_acceleration -
@@ -1128,6 +1183,18 @@ Vector3d MotionForceTask::getGoalMoment() const {
 	return rotation * _goal_moment;
 }
 
+void MotionForceTask::setSingularityExitRampAcceleration(
+	const double linear_acceleration, const double angular_acceleration) {
+	if (!std::isfinite(linear_acceleration) || linear_acceleration <= 0.0 ||
+		!std::isfinite(angular_acceleration) || angular_acceleration <= 0.0) {
+		throw invalid_argument(
+			"MotionForceTask::setSingularityExitRampAcceleration: "
+			"linear and angular accelerations must be finite and strictly positive");
+	}
+	_singularity_ramp_linear_acceleration = linear_acceleration;
+	_singularity_ramp_angular_acceleration = angular_acceleration;
+}
+
 void MotionForceTask::enableVelocitySaturation(const double linear_vel_sat,
 											   const double angular_vel_sat) {
 	if (linear_vel_sat <= 0 || angular_vel_sat <= 0) {
@@ -1353,11 +1420,13 @@ void MotionForceTask::resetIntegrators() {
 void MotionForceTask::resetIntegratorsLinear() {
 	_integrated_position_error.setZero();
 	_integrated_force_error.setZero();
+	_prev_position_error.setZero();
 }
 
 void MotionForceTask::resetIntegratorsAngular() {
 	_integrated_orientation_error.setZero();
 	_integrated_moment_error.setZero();
+	_prev_orientation_error.setZero();
 }
 
 } /* namespace SaiPrimitives */

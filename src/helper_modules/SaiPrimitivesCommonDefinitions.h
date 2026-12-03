@@ -4,7 +4,11 @@
 #include <Eigen/Dense>
 #include <vector>
 
+#include "SaiModel.h"
+
 namespace SaiPrimitives {
+
+constexpr double kDefaultBoundedConditionNumberMaxConditionNumber = 100.0;
 
 /**
  * @brief Enum to define the type of dynamic decoupling to be used in the
@@ -16,6 +20,8 @@ enum DynamicDecouplingType {
 	BOUNDED_INERTIA_ESTIMATES,	// use a Mass matrix computed from
 								// saturating the minimal values of the Mass
 								// Matrix
+	BOUNDED_CONDITION_NUMBER,	// use the mass matrix with bounded condition
+								// number
 	IMPEDANCE,					// use Identity for the Mass matrix
 };
 
@@ -37,6 +43,45 @@ Eigen::VectorXd extractKpFromGainVector(const std::vector<PIDGains>& gains);
 Eigen::VectorXd extractKvFromGainVector(const std::vector<PIDGains>& gains);
 /// @brief get a vector of I gains from a vector of PIDGains
 Eigen::VectorXd extractKiFromGainVector(const std::vector<PIDGains>& gains);
+
+/**
+ * @brief Returns a symmetric positive-definite matrix whose eigenvalues are
+ * the closest condition-number-bounded version of the input matrix eigenvalues.
+ */
+Eigen::MatrixXd conditionNumberBoundedMatrix(
+	const Eigen::MatrixXd& matrix,
+	const double max_condition_number =
+		kDefaultBoundedConditionNumberMaxConditionNumber,
+	const double min_eigenvalue = 0.0);
+
+/**
+ * @brief Returns the inverse of conditionNumberBoundedMatrix(matrix, ...).
+ */
+Eigen::MatrixXd conditionNumberBoundedInverse(
+	const Eigen::MatrixXd& matrix,
+	const double max_condition_number =
+		kDefaultBoundedConditionNumberMaxConditionNumber,
+	const double min_eigenvalue = 0.0);
+
+Eigen::MatrixXd taskInertiaMatrixWithMassInverse(
+	const Eigen::MatrixXd& task_jacobian,
+	const Eigen::MatrixXd& mass_inverse,
+	const double tolerance = 1e-9);
+
+Eigen::MatrixXd dynConsistentInverseJacobianWithMassInverse(
+	const Eigen::MatrixXd& task_jacobian,
+	const Eigen::MatrixXd& mass_inverse,
+	const double tolerance = 1e-9);
+
+Eigen::MatrixXd nullspaceMatrixWithMassInverse(
+	const Eigen::MatrixXd& task_jacobian,
+	const Eigen::MatrixXd& mass_inverse,
+	const double tolerance = 1e-9);
+
+SaiModel::OpSpaceMatrices operationalSpaceMatricesWithMassInverse(
+	const Eigen::MatrixXd& task_jacobian,
+	const Eigen::MatrixXd& mass_inverse,
+	const double tolerance = 1e-9);
 
 }  // namespace SaiPrimitives
 

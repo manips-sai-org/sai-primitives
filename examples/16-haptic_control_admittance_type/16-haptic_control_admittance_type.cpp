@@ -124,7 +124,7 @@ void runControl(shared_ptr<SaiSimulation::SaiSimulation> sim) {
 	robot->setTRobotBase(T_world_robot);
 	robot->setQ(sim->getJointPositions(robot_name));
 	robot->setDq(sim->getJointVelocities(robot_name));
-	robot->updateModel();
+	robot->updateModel(true);
 
 	// instructions
 	cout << "\nexmaple of a force-motion controller to control a simulated robot "
@@ -194,7 +194,7 @@ void runControl(shared_ptr<SaiSimulation::SaiSimulation> sim) {
 		// read robot data from simulation thread
 		robot->setQ(sim->getJointPositions(robot_name));
 		robot->setDq(sim->getJointVelocities(robot_name));
-		robot->updateModel();
+		robot->updateModel(true);
 
 		robot_controller->updateControllerTaskModels();
 

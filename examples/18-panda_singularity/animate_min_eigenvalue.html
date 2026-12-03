@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Minimum Eigenvalue Animation</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f5f6f8;
+      color: #20242a;
+    }
+
+    body {
+      margin: 0;
+    }
+
+    main {
+      width: min(1180px, calc(100vw - 32px));
+      margin: 24px auto;
+    }
+
+    h1 {
+      margin: 0 0 16px;
+      font-size: 26px;
+      font-weight: 650;
+      letter-spacing: 0;
+    }
+
+    .toolbar {
+      display: grid;
+      grid-template-columns: auto minmax(220px, 1fr) auto minmax(160px, 260px) auto;
+      gap: 14px;
+      align-items: center;
+      margin-bottom: 14px;
+      padding: 12px;
+      border: 1px solid #d8dde5;
+      border-radius: 8px;
+      background: #ffffff;
+    }
+
+    label {
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: #1264a3;
+    }
+
+    input[type="file"] {
+      max-width: 260px;
+      font-size: 13px;
+    }
+
+    button {
+      height: 34px;
+      padding: 0 14px;
+      border: 1px solid #b8c1ce;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #20242a;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #eef3f8;
+    }
+
+    .plot-wrap {
+      border: 1px solid #d8dde5;
+      border-radius: 8px;
+      background: #ffffff;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: min(66vh, 640px);
+      min-height: 420px;
+    }
+
+    .status {
+      margin-top: 10px;
+      min-height: 20px;
+      color: #5b6470;
+      font-size: 14px;
+    }
+
+    @media (max-width: 780px) {
+      .toolbar {
+        grid-template-columns: 1fr;
+      }
+
+      input[type="file"] {
+        max-width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Minimum Eigenvalue Over Time</h1>
+    <section class="toolbar" aria-label="Animation controls">
+      <button id="playPause" type="button">Pause</button>
+      <label for="windowSeconds">Window: <span id="windowValue">5.0</span>s</label>
+      <input id="windowSeconds" type="range" min="0.5" max="20" step="0.1" value="5">
+      <label for="speed">Speed: <span id="speedValue">1.0</span>x</label>
+      <input id="speed" type="range" min="0.1" max="5" step="0.1" value="1">
+      <input id="csvFile" type="file" accept=".csv,text/csv">
+    </section>
+    <section class="plot-wrap">
+      <canvas id="plot" width="1180" height="640"></canvas>
+    </section>
+    <div id="status" class="status">Loading type_2_wrist.csv...</div>
+  </main>
+
+  <script>
+    const canvas = document.getElementById("plot");
+    const ctx = canvas.getContext("2d");
+    const playPause = document.getElementById("playPause");
+    const windowSeconds = document.getElementById("windowSeconds");
+    const windowValue = document.getElementById("windowValue");
+    const speed = document.getElementById("speed");
+    const speedValue = document.getElementById("speedValue");
+    const csvFile = document.getElementById("csvFile");
+    const status = document.getElementById("status");
+
+    const state = {
+      samples: [],
+      duration: 0,
+      yMin: 0,
+      yMax: 1,
+      currentTime: 0,
+      lastFrameMs: null,
+      paused: false,
+    };
+
+    function parseCsv(text) {
+      const lines = text.trim().split(/\r?\n/);
+      const headers = lines.shift().split(",").map((header) => header.trim());
+      const timeIndex = headers.indexOf("time");
+      const eigenIndexes = Array.from({ length: 6 }, (_, index) => headers.indexOf(`evalues__${index}`));
+
+      if (timeIndex < 0 || eigenIndexes.some((index) => index < 0)) {
+        throw new Error("CSV must include time and evalues__0 through evalues__5 columns.");
+      }
+
+      const samples = [];
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const cells = line.split(",").map((cell) => cell.trim());
+        const time = Number(cells[timeIndex]);
+        const minEigenvalue = Math.min(...eigenIndexes.map((index) => Number(cells[index])));
+        if (Number.isFinite(time) && Number.isFinite(minEigenvalue)) {
+          samples.push({ time, minEigenvalue });
+        }
+      }
+
+      if (!samples.length) {
+        throw new Error("CSV contains no usable samples.");
+      }
+
+      const t0 = samples[0].time;
+      return samples.map((sample) => ({
+        time: sample.time - t0,
+        minEigenvalue: sample.minEigenvalue,
+      }));
+    }
+
+    function loadSamples(samples) {
+      state.samples = samples;
+      state.duration = samples[samples.length - 1].time;
+      state.currentTime = 0;
+      state.lastFrameMs = null;
+      state.yMin = Math.min(...samples.map((sample) => sample.minEigenvalue));
+      state.yMax = Math.max(...samples.map((sample) => sample.minEigenvalue));
+      windowSeconds.max = Math.max(5, Math.ceil(state.duration));
+      status.textContent = `${samples.length} samples, ${state.duration.toFixed(2)} seconds`;
+      draw();
+    }
+
+    function resizeCanvas() {
+      const scale = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.floor(rect.width * scale));
+      canvas.height = Math.max(1, Math.floor(rect.height * scale));
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      draw();
+    }
+
+    function xFor(time, xMin, xMax, plot) {
+      return plot.left + ((time - xMin) / (xMax - xMin)) * plot.width;
+    }
+
+    function yFor(value, yMin, yMax, plot) {
+      return plot.top + (1 - (value - yMin) / (yMax - yMin)) * plot.height;
+    }
+
+    function drawAxes(plot, xMin, xMax, yMin, yMax) {
+      ctx.strokeStyle = "#d5dbe3";
+      ctx.lineWidth = 1;
+      ctx.fillStyle = "#4f5965";
+      ctx.font = "12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+
+      for (let i = 0; i <= 5; i += 1) {
+        const time = xMin + ((xMax - xMin) * i) / 5;
+        const x = xFor(time, xMin, xMax, plot);
+        ctx.beginPath();
+        ctx.moveTo(x, plot.top);
+        ctx.lineTo(x, plot.top + plot.height);
+        ctx.stroke();
+        ctx.fillText(time.toFixed(1), x, plot.top + plot.height + 9);
+      }
+
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      for (let i = 0; i <= 4; i += 1) {
+        const value = yMin + ((yMax - yMin) * i) / 4;
+        const y = yFor(value, yMin, yMax, plot);
+        ctx.beginPath();
+        ctx.moveTo(plot.left, y);
+        ctx.lineTo(plot.left + plot.width, y);
+        ctx.stroke();
+        ctx.fillText(value.toPrecision(3), plot.left - 10, y);
+      }
+
+      ctx.strokeStyle = "#20242a";
+      ctx.beginPath();
+      ctx.moveTo(plot.left, plot.top);
+      ctx.lineTo(plot.left, plot.top + plot.height);
+      ctx.lineTo(plot.left + plot.width, plot.top + plot.height);
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText("Time (s)", plot.left + plot.width / 2, plot.top + plot.height + 42);
+
+      ctx.save();
+      ctx.translate(18, plot.top + plot.height / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText("Minimum eigenvalue", 0, 0);
+      ctx.restore();
+    }
+
+    function draw() {
+      const rect = canvas.getBoundingClientRect();
+      ctx.clearRect(0, 0, rect.width, rect.height);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, rect.width, rect.height);
+
+      if (!state.samples.length) {
+        ctx.fillStyle = "#5b6470";
+        ctx.font = "16px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Waiting for CSV data", rect.width / 2, rect.height / 2);
+        return;
+      }
+
+      const windowSize = Number(windowSeconds.value);
+      const xMax = Math.max(windowSize, state.currentTime);
+      const xMin = Math.max(0, xMax - windowSize);
+      const yPadding = Math.max((state.yMax - state.yMin) * 0.08, 0.001);
+      const yMin = state.yMin - yPadding;
+      const yMax = state.yMax + yPadding;
+      const plot = {
+        left: 76,
+        top: 28,
+        width: Math.max(80, rect.width - 104),
+        height: Math.max(80, rect.height - 104),
+      };
+
+      drawAxes(plot, xMin, xMax, yMin, yMax);
+
+      const visible = state.samples.filter((sample) => sample.time >= xMin && sample.time <= xMax);
+      ctx.strokeStyle = "#1264a3";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      visible.forEach((sample, index) => {
+        const x = xFor(sample.time, xMin, xMax, plot);
+        const y = yFor(sample.minEigenvalue, yMin, yMax, plot);
+        if (index === 0) {
+          ctx.moveTo(x, y);
+        } else {
+          ctx.lineTo(x, y);
+        }
+      });
+      ctx.stroke();
+
+      const currentSample = state.samples.reduce((previous, sample) => {
+        return Math.abs(sample.time - state.currentTime) < Math.abs(previous.time - state.currentTime)
+          ? sample
+          : previous;
+      });
+
+      const pointX = xFor(currentSample.time, xMin, xMax, plot);
+      const pointY = yFor(currentSample.minEigenvalue, yMin, yMax, plot);
+      ctx.fillStyle = "#c73e1d";
+      ctx.beginPath();
+      ctx.arc(pointX, pointY, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+      ctx.strokeStyle = "#d8dde5";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(plot.left + 12, plot.top + 12, 168, 54, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#20242a";
+      ctx.font = "13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillText(`t = ${currentSample.time.toFixed(2)} s`, plot.left + 24, plot.top + 22);
+      ctx.fillText(`min eig = ${currentSample.minEigenvalue.toPrecision(6)}`, plot.left + 24, plot.top + 44);
+    }
+
+    function animate(timestampMs) {
+      if (state.lastFrameMs === null) {
+        state.lastFrameMs = timestampMs;
+      }
+
+      const deltaSeconds = (timestampMs - state.lastFrameMs) / 1000;
+      state.lastFrameMs = timestampMs;
+
+      if (!state.paused && state.samples.length) {
+        state.currentTime += deltaSeconds * Number(speed.value);
+        if (state.currentTime > state.duration) {
+          state.currentTime = 0;
+        }
+        draw();
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    async function loadDefaultCsv() {
+      try {
+        const response = await fetch("type_2_wrist.csv");
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const text = await response.text();
+        loadSamples(parseCsv(text));
+      } catch (error) {
+        status.textContent = "Choose type_2_wrist.csv to load the plot.";
+      }
+    }
+
+    playPause.addEventListener("click", () => {
+      state.paused = !state.paused;
+      playPause.textContent = state.paused ? "Resume" : "Pause";
+      state.lastFrameMs = null;
+    });
+
+    windowSeconds.addEventListener("input", () => {
+      windowValue.textContent = Number(windowSeconds.value).toFixed(1);
+      draw();
+    });
+
+    speed.addEventListener("input", () => {
+      speedValue.textContent = Number(speed.value).toFixed(1);
+    });
+
+    csvFile.addEventListener("change", async () => {
+      const file = csvFile.files[0];
+      if (!file) return;
+      try {
+        loadSamples(parseCsv(await file.text()));
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+    loadDefaultCsv();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

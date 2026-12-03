@@ -193,7 +193,7 @@ int main(int argc, char** argv) {
 	auto robot = make_shared<SaiModel::SaiModel>(robot_file, false);
 	robot->setTRobotBase(sim->getRobotBaseTransform(robot_name));
 	robot->setQ(sim->getJointPositions(robot_name));
-	robot->updateModel();
+	robot->updateModel(true);
 
 	ui_torques = VectorXd::Zero(robot->dof());
 	control_torques = VectorXd::Zero(robot->dof());
@@ -221,7 +221,7 @@ int main(int argc, char** argv) {
 
 void control(shared_ptr<SaiModel::SaiModel> robot,
 			 shared_ptr<SaiSimulation::SaiSimulation> sim) {
-	robot->updateModel();
+	robot->updateModel(true);
 	const int dof = robot->dof();
 
 	const Vector3d pos_in_link(0.0, 0.0, 0.07);
@@ -259,7 +259,7 @@ void control(shared_ptr<SaiModel::SaiModel> robot,
 
 		robot->setQ(sim->getJointPositions(robot_name));
 		robot->setDq(sim->getJointVelocities(robot_name));
-		robot->updateModel();
+		robot->updateModel(true);
 
 		robot_controller->updateControllerTaskModels();
 

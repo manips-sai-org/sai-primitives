@@ -1,0 +1,334 @@
+# Snapshot of the implemented tuning and saved validation results.
+# This file is a report; the C++ controller does not load YAML parameters.
+schema_version: 1
+report_date: '2026-11-13'
+loaded_by_controller: false
+parameter_source: RajagopalSingularity.h
+results_source: validation_summary.json
+
+model:
+  urdf: Rajagopal2015.urdf
+  degrees_of_freedom: 37
+  update_call: 'robot->updateModel(true)'
+  dynamic_decoupling_type: BOUNDED_CONDITION_NUMBER
+  mass_inverse: MRegInv
+  mass_condition_number_limit: 10000.0
+  control_frame: world
+  control_point_in_each_link_m: [0.0, 0.0, 0.0]
+  compliant_frame_rotation: identity
+  pelvis_targets_move: true
+
+units:
+  joint_position: 'm for prismatic joints; rad for revolute joints'
+  joint_direction_speed: 'norm of generalized-coordinate velocity; rad/s for rotational-only directions'
+  position_error: m
+  orientation_error: 'norm of SaiModel orientationError; approximately rad for small errors'
+  generalized_torque: 'N for prismatic joints; N m for revolute joints'
+  neighborhood_bound: 'eigenvalues of J_projected * MRegInv * J_projected.transpose(); not Jacobian singular values'
+  type1_tolerance: 'absolute directional curvature |u^T H[v,v]| in the unscaled task coordinates'
+
+shared_singularity_parameters:
+  handling_enabled: true
+  enforce_all_as_type1: false
+  approach_velocity: 0.35
+  retract_velocity: 0.60
+  kv_type1: 20.0
+  kv_type2: 20.0
+  type1_velocity_ramp_factor: 2.0
+  type2_velocity_ramp_factor: 2.0
+  type1_alignment_factor: 5.0
+  classification_perturbation_step_rad: 0.017453292519943295  # pi / 180
+  transition_fraction: 0.50
+
+# Each active task takes the shared parameters above plus its selected profile.
+task_parameter_profiles:
+  pelvis:
+    bound: 0.005
+    type1_tolerance: 0.020
+    type2_velocity: 0.50
+  torso:
+    bound: 0.010
+    type1_tolerance: 0.100
+    type2_velocity: 0.15
+  heel:
+    bound: 0.020
+    type1_tolerance: 0.020
+    type2_velocity: 0.50
+  hand:
+    bound: 0.040
+    type1_tolerance: 0.014
+    shoulder_type1_tolerance: 0.035
+    type2_velocity: 0.30
+    tolerance_schedule: hand_elbow_schedule
+  ulna:
+    bound: 0.500
+    bound_use: rank_one_conditioning_cutoff
+    # These values are configured, but the stock rank-one branch does not
+    # perform multi-axis Type 1/2 neighborhood classification.
+    configured_type1_tolerance: 0.020
+    configured_type2_velocity: 0.50
+    behavior: rank_one_torque_fade
+
+# Order is strict priority. Ranks exclude directions already consumed by
+# higher-priority tasks; they are not recomputed from instantaneous rank loss.
+hierarchy:
+  - {priority: 1, link: pelvis, task: pose_6d, rank: 6, profile: pelvis}
+  - {priority: 2, link: torso, task: orientation, rank: 3, profile: torso}
+  - {priority: 3, link: calcn_r, task: pose_6d, rank: 6, profile: heel}
+  - {priority: 4, link: calcn_l, task: pose_6d, rank: 6, profile: heel}
+  - {priority: 5, link: hand_r, task: pose_6d, rank: 6, profile: hand}
+  - {priority: 6, link: hand_l, task: pose_6d, rank: 6, profile: hand}
+  - {priority: 7, link: tibia_r, task: orientation, rank: 0, profile: null, behavior: zero_torque_with_error_reporting}
+  - {priority: 8, link: tibia_l, task: orientation, rank: 0, profile: null, behavior: zero_torque_with_error_reporting}
+  - {priority: 9, link: ulna_r, task: orientation, rank: 1, profile: ulna}
+  - {priority: 10, link: ulna_l, task: orientation, rank: 1, profile: ulna}
+
+hand_elbow_schedule:
+  joints: {hand_r: elbow_flex_r, hand_l: elbow_flex_l}
+  lower_elbow_angle_rad: 0.35
+  upper_elbow_angle_rad: 0.50
+  lower_tolerance: 0.014
+  upper_tolerance: 0.035
+  normalized_coordinate: 'x = clamp((elbow_angle - 0.35) / 0.15, 0, 1)'
+  interpolation: 'tolerance = 0.014 + x*x*(3 - 2*x)*(0.035 - 0.014)'
+
+neighborhood_behavior:
+  classification_joint_direction: 'normalize(N_prec * v_svd)'
+  local_handler_preparation_script: prepare_handler.py
+  generated_handler_source: build/SingularityHandler.cpp
+  shared_handler_sources_modified: false
+  blocked_task_test: 'rank == 0 or norm(J_projected * MRegInv * J_projected.transpose()) < 1e-6'
+  blocked_task_matrix_norm_tolerance: 1.0e-6
+  smoothstep: 's(x) = x*x*(3 - 2*x), with x clamped to [0,1]'
+  boundary_blend:
+    normalized_coordinate: 'x = clamp((bound - lambda_min) / (0.5 * bound), 0, 1)'
+    torque: 's(x) * singularity_strategy_torque + (1 - s(x)) * regular_task_torque'
+    fully_regular_at_or_above_bound: true
+    fully_singular_strategy_at_or_below_bound_fraction: 0.50
+  rank_one_torque_fade:
+    cutoff: 0.500
+    torque_multiplier: 's(clamp(lambda / 0.5, 0, 1))'
+
+# Retained numerical/search settings from the existing SingularityHandler,
+# distinct from the task-specific parameters tuned above.
+inherited_handler_constants:
+  eigenvalue_absolute_tolerance: 1.0e-6
+  degenerate_singular_value_spacing: 0.010
+  type1_search_singular_value_tolerance: 1.0e-6
+  type1_line_search_step_rad: 0.17453292519943295  # 10 * pi / 180
+  type1_search_max_iterations: 50
+  type1_force_scaling_normalizer: 1.0
+  normalization_tolerance: 1.0e-12
+  optimizer:
+    algorithm: LN_COBYLA
+    xtol_rel: 0.001
+    ftol_rel: 0.001
+    xtol_abs: 0.001
+    maximum_time_s: 0.0001
+
+pose_feedback:
+  error_to_desired_velocity_gain: 4.0
+  velocity_error_to_acceleration_gain: 20.0
+  equivalent_unsaturated_kp: 80.0
+  equivalent_unsaturated_kv: 20.0
+  linear_velocity_limit_m_s: 0.12
+  angular_velocity_limit_rad_s: 0.50
+  compensate_acceleration_from_preceding_tasks: true
+
+remaining_nullspace_posture_hold:
+  goal: initial_joint_configuration
+  position_error_to_velocity_gain: 2.0
+  velocity_error_to_acceleration_gain: 8.0
+  equivalent_unsaturated_kp: 16.0
+  equivalent_unsaturated_kv: 8.0
+  per_coordinate_velocity_limit: 0.30
+  torque: 'N_final.transpose() * MReg() * 8 * (posture_velocity - dq)'
+
+validation_setup:
+  dynamics: 'ddq = MRegInv() * tau; free-space and bias-compensated'
+  integration: semi_implicit_euler
+  timestep_s: 0.001
+  csv_sample_interval_s: 0.010
+  model_scan_postures: 300
+  joint_sweep_families: 7
+  classification_seed: 982018
+  classification_samples_per_family: 1000
+  classification_finite_difference_step: 1.0e-5
+  dynamic_scenarios: [knee, elbow, shoulder, torso, knee_l, elbow_l, shoulder_l]
+  cycles_per_scenario: 2
+  cycle_duration_s: 14.0
+  moving_pelvis:
+    pelvis_tx_m: '0.025 * sin(0.5 * time_s)'
+    pelvis_rotation_rad: '0.03 * sin(0.5 * time_s)'
+  neighborhood_targets_rad:
+    knee_angle: 0.014
+    elbow_flex: 0.130
+    arm_add: -1.5707963267948966
+    lumbar_bending: 1.5706963267948966  # pi / 2 - 1e-4
+
+acceptance_criteria:
+  classification_agreement_minimum: 0.99
+  missed_neighborhoods_maximum: 0
+  curvature_finite_difference_error_maximum: 1.0e-6
+  admissibility_error_maximum: 1.0e-6
+  dynamic_outputs_must_be_finite: true
+  transitions_minimum_per_cycle: 2
+  final_neighborhood_must_be_inactive: true
+  final_position_error_m_less_than: 0.006
+  final_orientation_error_norm_less_than: 0.006
+  joint_position_limit_violation_less_than: 1.0e-5
+  joint_velocity_limit_ratio_less_than: 1.0
+  generalized_torque_change_per_1ms_less_than: 1.0
+
+limitations:
+  - 'Results require the local hierarchy correction, rank handling, tolerance schedule, torque blending, and posture hold; numeric thresholds alone are insufficient.'
+  - 'Classification is agreement with expected isolated singularity-family labels, not a guarantee over all configurations.'
+  - '27 weak-curvature elbow classification exceptions remain; full configurations are in classification_exceptions.csv.'
+  - 'Simultaneous elbow/shoulder rank losses have not been validated.'
+  - 'Ground contact, unactuated floating-base dynamics, actuator dynamics, and collisions are not simulated.'
+  - 'Joint limits are measured rather than enforced by clamping or torque saturation.'
+  - 'Shoulder trajectories exceed the Cartesian speed cap and reach about 0.2224 m transient position error; final recovery is evaluated separately.'
+
+# Measured results and provenance below are copied from validation_summary.json.
+results:
+  classification:
+    seed: 982018
+    samples_per_family: 1000
+    checked: 7000
+    wrong: 27
+    missed: 0
+    accuracy: 0.996142857143
+    max_curvature_finite_difference_error: 8.79925386027e-12
+    max_admissibility_error: 3.26463669922e-14
+  dynamics_summary:
+    all_scenarios_passed: true
+    scenarios: 7
+    completed_entry_exit_cycles: 14
+    max_joint_limit_violation: 0
+    max_joint_velocity_limit_ratio: 0.415263957665
+    max_generalized_torque_change_per_1ms: 0.104070624478
+    max_final_position_error_m: 0.000742725611384
+    max_final_orientation_error_norm: 0.0008771848342
+  trajectories:
+  - scenario: knee
+    cycles: 2
+    passed: true
+    max_joint_speed: 0.444990480474
+    max_generalized_torque: 2.87761372362
+    max_torque_step_1ms: 0.104070624478
+    max_pelvis_position_error: 0.00311129507589
+    type1_steps: 12213
+    type2_steps: 0
+    transitions: 4
+    max_joint_limit_violation: 0
+    max_joint_velocity_limit_ratio: 0.0635700686391
+    max_position_error: 0.0320440656793
+    max_orientation_error: 0.0697527623397
+    final_position_error: 0.000330907825876
+    final_orientation_error: 0.000877169350526
+  - scenario: elbow
+    cycles: 2
+    passed: true
+    max_joint_speed: 0.494381897021
+    max_generalized_torque: 2.87761372362
+    max_torque_step_1ms: 0.0754115940308
+    max_pelvis_position_error: 0.00311129507589
+    type1_steps: 10889
+    type2_steps: 0
+    transitions: 4
+    max_joint_limit_violation: 0
+    max_joint_velocity_limit_ratio: 0.0823969828369
+    max_position_error: 0.0209730002944
+    max_orientation_error: 0.0778560383658
+    final_position_error: 0.000742491319803
+    final_orientation_error: 0.000877168794394
+  - scenario: shoulder
+    cycles: 2
+    passed: true
+    max_joint_speed: 0.964677792898
+    max_generalized_torque: 2.87761372362
+    max_torque_step_1ms: 0.0754115940308
+    max_pelvis_position_error: 0.00311129507589
+    type1_steps: 0
+    type2_steps: 5127
+    transitions: 4
+    max_joint_limit_violation: 0
+    max_joint_velocity_limit_ratio: 0.19293555858
+    max_position_error: 0.222394691721
+    max_orientation_error: 0.147976789216
+    final_position_error: 0.000742725579756
+    final_orientation_error: 0.00087718483191
+  - scenario: torso
+    cycles: 2
+    passed: true
+    max_joint_speed: 0.1245791873
+    max_generalized_torque: 2.56213973055
+    max_torque_step_1ms: 0.0671420809108
+    max_pelvis_position_error: 0.00311129507589
+    type1_steps: 0
+    type2_steps: 6818
+    transitions: 4
+    max_joint_limit_violation: 0
+    max_joint_velocity_limit_ratio: 0.415263957665
+    max_position_error: 0
+    max_orientation_error: 0.0312632520299
+    final_position_error: 0
+    final_orientation_error: 0.000877169074938
+  - scenario: knee_l
+    cycles: 2
+    passed: true
+    max_joint_speed: 0.440011294543
+    max_generalized_torque: 2.87761372362
+    max_torque_step_1ms: 0.096122323688
+    max_pelvis_position_error: 0.00311129507589
+    type1_steps: 12203
+    type2_steps: 0
+    transitions: 4
+    max_joint_limit_violation: 0
+    max_joint_velocity_limit_ratio: 0.0628587563632
+    max_position_error: 0.0319515015362
+    max_orientation_error: 0.0697527623397
+    final_position_error: 0.000330907825874
+    final_orientation_error: 0.000877169350526
+  - scenario: elbow_l
+    cycles: 2
+    passed: true
+    max_joint_speed: 0.505058154532
+    max_generalized_torque: 2.87761372362
+    max_torque_step_1ms: 0.0754115940308
+    max_pelvis_position_error: 0.00311129507589
+    type1_steps: 10911
+    type2_steps: 0
+    transitions: 4
+    max_joint_limit_violation: 0
+    max_joint_velocity_limit_ratio: 0.0841763590886
+    max_position_error: 0.0209730002944
+    max_orientation_error: 0.0778500531696
+    final_position_error: 0.000742491319803
+    final_orientation_error: 0.000877168794393
+  - scenario: shoulder_l
+    cycles: 2
+    passed: true
+    max_joint_speed: 0.962503976963
+    max_generalized_torque: 2.87761372362
+    max_torque_step_1ms: 0.0754115940308
+    max_pelvis_position_error: 0.00311129507589
+    type1_steps: 0
+    type2_steps: 5127
+    transitions: 4
+    max_joint_limit_violation: 0
+    max_joint_velocity_limit_ratio: 0.192500795393
+    max_position_error: 0.222397334405
+    max_orientation_error: 0.147976871899
+    final_position_error: 0.000742725611384
+    final_orientation_error: 0.0008771848342
+  failures: []
+provenance:
+  binary_sha256: 71da7c1e8a628967ed4f615d20b9038f8a68c5b41236c998c1595e92c93f0700
+  source_sha256:
+    Rajagopal2015.urdf: b2448cc16326e4656e1024b5ce9da63bd10246c28a7b69e881ea3c95c784b466
+    RajagopalSingularity.h: b0667690f8b3e25b11074823a81ab3f6c409019d5d4b6cc51d81184cb3f1e90b
+    tune_rajagopal.cpp: 8dceecfa130829015b35c646360a9d63508d650b3a17ac07548588507fff3d1e
+    prepare_handler.py: 1ccc3b22b23962a7dcdb2b8c7f07c30099fe37d01968a44fea5d1bed575ae58c
+    ../../src/tasks/SingularityHandler.cpp: 04252f696210e691461a266cbe3b29afb4999fe9460c9b72fed76692b591317a
+    ../../src/tasks/SingularityHandler.h: 444c0d78054abce1fa1c33a23dccdddea8cc1a05880d0d0eab0493992a2d2574

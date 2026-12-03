@@ -1,0 +1,31 @@
+<?xml version="1.0" ?>
+
+<world name="demo_world" gravity="0.0 0.0 0.0">
+
+	<robot name="PANDA_ALLEGRO_REGULARIZED">
+		<model dir="${SAI_MODEL_URDF_FOLDER}/panda" path="panda_arm_allegro_right.urdf" name="panda_arm_allegro" />
+		<origin xyz="0.0 -0.75 0.0" rpy="0 0 0" />
+	</robot>
+
+	<robot name="PANDA_ALLEGRO_UNREGULARIZED">
+		<model dir="${SAI_MODEL_URDF_FOLDER}/panda" path="panda_arm_allegro_right.urdf" name="panda_arm_allegro" />
+		<origin xyz="0.0 0.75 0.0" rpy="0 0 0" />
+	</robot>
+
+	<light name="light1" type="directional">
+		<position xyz="2.0 -2.0 2.0" />
+		<lookat xyz="0.0 0.0 0.0" />
+	</light>
+
+	<light name="light2" type="directional">
+		<position xyz="2.0 2.0 2.0" />
+		<lookat xyz="0.0 0.0 0.0" />
+	</light>
+
+	<camera name="camera">
+		<position xyz="1.9 0.0 1.05" />
+		<vertical xyz="0.0 0.0 1.0" />
+		<lookat xyz="0.1 0.0 0.55" />
+	</camera>
+
+</world>

@@ -1,0 +1,10 @@
+{
+  "seed": 982018,
+  "samples_per_family": 1000,
+  "checked": 7000,
+  "wrong": 27,
+  "missed": 0,
+  "accuracy": 0.996142857143,
+  "max_curvature_finite_difference_error": 8.79925386027e-12,
+  "max_admissibility_error": 3.26463669922e-14
+}

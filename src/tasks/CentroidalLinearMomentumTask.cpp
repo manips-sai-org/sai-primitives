@@ -119,9 +119,14 @@ void CentroidalLinearMomentumTask::updateTaskModel(const MatrixXd& N_prec) {
 		return;
 	}
 
+	const MatrixXd task_jacobian =
+		_current_task_range.transpose() * _projected_jacobian;
 	SaiModel::OpSpaceMatrices op_space_matrices =
-		robot->operationalSpaceMatrices(
-			_current_task_range.transpose() * _projected_jacobian);
+		_dynamic_decoupling_type == BOUNDED_CONDITION_NUMBER
+			? operationalSpaceMatricesWithMassInverse(
+				  task_jacobian, robot->MRegInv(),
+				  DefaultParameters::task_range_basis_tol)
+			: robot->operationalSpaceMatrices(task_jacobian);
 	_Lambda = op_space_matrices.Lambda;
 	_Jbar = op_space_matrices.Jbar;
 	_N = op_space_matrices.N;
@@ -157,6 +162,16 @@ void CentroidalLinearMomentumTask::updateDynamicDecoupling() {
 			break;
 		}
 
+		case BOUNDED_CONDITION_NUMBER: {
+			const MatrixXd& M_inv_bounded = robot->MRegInv();
+			const MatrixXd Lambda_inv =
+				task_jacobian * M_inv_bounded * task_jacobian.transpose();
+			_Lambda_modified =
+				Lambda_inv.llt().solve(MatrixXd::Identity(Lambda_inv.rows(),
+														  Lambda_inv.rows()));
+			break;
+		}
+
 		case IMPEDANCE: {
 			_Lambda_modified = MatrixXd::Identity(task_jacobian.rows(),
 												 task_jacobian.rows());
@@ -185,9 +200,13 @@ VectorXd CentroidalLinearMomentumTask::computeTorques(
 		return task_torques;
 	}
 
+	const MatrixXd& M_inv =
+		_dynamic_decoupling_type == BOUNDED_CONDITION_NUMBER
+			? robot->MRegInv()
+			: robot->MInv();
 	VectorXd disturbance_compensation =
 		_projected_jacobian.transpose() * _current_task_range * _Lambda *
-		_current_task_range.transpose() * _jacobian * robot->MInv() *
+		_current_task_range.transpose() * _jacobian * M_inv *
 		tau_prec;
 	return task_torques - disturbance_compensation;
 }

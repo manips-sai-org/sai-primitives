@@ -39,7 +39,7 @@ class MotionForceTask : public TemplateTask {
 public:
 	struct DefaultParameters {
 		static constexpr DynamicDecouplingType dynamic_decoupling_type =
-			DynamicDecouplingType::BOUNDED_INERTIA_ESTIMATES;
+			DynamicDecouplingType::BOUNDED_CONDITION_NUMBER;
 		static constexpr double bie_threshold = 0.1;
 		static constexpr double kp_pos = 100.0;
 		static constexpr double kv_pos = 20.0;
@@ -79,6 +79,9 @@ public:
 		static constexpr double singularity_exit_velocity_scaling = 1.0;
 		static constexpr double singularity_ramp_linear_acceleration = 0.2;
 		static constexpr double singularity_ramp_angular_acceleration = M_PI / 3;
+		// Positive recovery-speed floors: one default ramp increment at 1 ms.
+		static constexpr double singularity_exit_min_linear_velocity = 2e-4;  // m/s
+		static constexpr double singularity_exit_min_angular_velocity = M_PI / 3000.0;  // rad/s
 		static constexpr double singularity_bound = 5e-2;
 	};
 
@@ -454,6 +457,28 @@ public:
 
 	const OTG_6dof_cartesian& getInternalOtg() const { return *_otg; }
 
+	void setInternalOtgTrajectoryInterpolationMode(
+		const OTG6dofCartesianInterpolationMode mode) {
+		_otg->setTrajectoryInterpolationMode(mode);
+	}
+
+	OTG6dofCartesianInterpolationMode
+	getInternalOtgTrajectoryInterpolationMode() const {
+		return _otg->getTrajectoryInterpolationMode();
+	}
+
+	void enableInternalOtgPositionAndOrientationInterpolation() {
+		_otg->enablePositionAndOrientationInterpolation();
+	}
+
+	void enableInternalOtgPositionInterpolationWithConstantOrientation() {
+		_otg->enablePositionInterpolationWithConstantOrientation();
+	}
+
+	void enableInternalOtgOrientationInterpolationWithConstantPosition() {
+		_otg->enableOrientationInterpolationWithConstantPosition();
+	}
+
 	/**
 	 * @brief Enables Ruckig tracking mode for the internal OTG.
 	 *
@@ -538,6 +563,15 @@ public:
 	void enableVelocitySaturation(const double linear_vel_sat = 0.3,
 								  const double angular_vel_sat = M_PI / 3);
 	void disableVelocitySaturation() { _use_velocity_saturation_flag = false; }
+
+	// Include angular feedforward before limiting the combined velocity command.
+	// Opt-in to preserve the legacy saturation behavior of existing controllers.
+	void setAngularVelocityFeedforwardInSaturationEnabled(bool enabled) {
+		_angular_velocity_feedforward_in_saturation_enabled = enabled;
+	}
+	bool getAngularVelocityFeedforwardInSaturationEnabled() const {
+		return _angular_velocity_feedforward_in_saturation_enabled;
+	}
 
 	bool getVelocitySaturationEnabled() const {
 		return _use_velocity_saturation_flag;
@@ -801,7 +835,11 @@ public:
 	 * @param type Dynamic decoupling type
 	 */
 	void setDynamicDecouplingType(const DynamicDecouplingType type) {
+		_dynamic_decoupling_type = type;
 		_singularity_handler->setDynamicDecouplingType(type);
+	}
+	DynamicDecouplingType getDynamicDecouplingType() const {
+		return _dynamic_decoupling_type;
 	}
 
 	/**
@@ -899,6 +937,20 @@ public:
 		_singularity_exit_angular_vel = angular_vel;
 	}
 
+	/**
+	 * @brief Set the acceleration limits for ramping the velocity caps during
+	 * singularity-exit recovery. Does not enable singularity handling or change
+	 * the target speeds set by setSingularityExitVelocity().
+	 *
+	 * @param linear_acceleration Maximum linear velocity-cap change in m/s^2.
+	 * @param angular_acceleration Maximum angular velocity-cap change in rad/s^2.
+	 * Both values must be finite and strictly positive. Defaults are 0.2 m/s^2
+	 * and pi/3 rad/s^2. New rates also apply to an ongoing recovery.
+	 * @throws std::invalid_argument If either rate is nonfinite or nonpositive.
+	 */
+	void setSingularityExitRampAcceleration(
+		const double linear_acceleration, const double angular_acceleration);
+
 	void enableSingularityExitInterpolationVelocityCheck() {
 		_singularity_exit_vel_check = true;
 	}
@@ -911,6 +963,13 @@ public:
 	SingularityHandler& getSingularityHandler() {
 		return *_singularity_handler;
 	}
+
+	const SingularityHandler& getSingularityHandler() const {
+		return *_singularity_handler;
+	}
+
+	const MatrixXd& getJacobian() const { return _jacobian; }
+	const MatrixXd& getProjectedJacobian() const { return _projected_jacobian; }
 
 	void removeFloatingBaseDependency() {
 		_remove_floating_base_dependency = true;
@@ -1005,6 +1064,7 @@ private:
 
 	// velocity saturation is off by default
 	bool _use_velocity_saturation_flag;
+	bool _angular_velocity_feedforward_in_saturation_enabled = false;
 	double _linear_saturation_velocity;
 	double _angular_saturation_velocity;
 
@@ -1077,7 +1137,7 @@ private:
 	bool _are_pos_gains_isotropic;	// defaults to true
 	bool _are_ori_gains_isotropic;	// defaults to true
 
-	// dynamic decoupling type, defaults to BOUNDED_INERTIA_ESTIMATES
+	// dynamic decoupling type, defaults to BOUNDED_CONDITION_NUMBER
 	DynamicDecouplingType _dynamic_decoupling_type;
 
 	// model quantities
@@ -1117,6 +1177,8 @@ private:
 	double _singularity_exit_angular_vel;
 
 	// integrator zero crossing reset flags
+	Vector3d _prev_position_error;
+	Vector3d _prev_orientation_error;
 	Vector3d _prev_force_error;
 	Vector3d _prev_moment_error;
 	bool _zero_force_crossing_flag;

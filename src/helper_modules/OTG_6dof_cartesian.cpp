@@ -101,6 +101,46 @@ Matrix3d rotationVectorToMatrix(const Vector3d& phi) {
 
 	return AngleAxisd(angle, phi / angle).toRotationMatrix();
 }
+
+bool interpolatePosition(const OTG6dofCartesianInterpolationMode mode) {
+	return mode != OTG6dofCartesianInterpolationMode::OrientationOnly;
+}
+
+bool interpolateOrientation(const OTG6dofCartesianInterpolationMode mode) {
+	return mode != OTG6dofCartesianInterpolationMode::PositionOnly;
+}
+
+void holdInactiveTrajectoryComponents(
+	InputParameter<6, EigenVector>& input,
+	const OTG6dofCartesianInterpolationMode mode) {
+	if (!interpolatePosition(mode)) {
+		input.current_velocity.head<3>().setZero();
+		input.current_acceleration.head<3>().setZero();
+		input.target_position.head<3>() = input.current_position.head<3>();
+		input.target_velocity.head<3>().setZero();
+		input.target_acceleration.head<3>().setZero();
+	}
+	if (!interpolateOrientation(mode)) {
+		input.current_velocity.tail<3>().setZero();
+		input.current_acceleration.tail<3>().setZero();
+		input.target_position.tail<3>() = input.current_position.tail<3>();
+		input.target_velocity.tail<3>().setZero();
+		input.target_acceleration.tail<3>().setZero();
+	}
+}
+
+Vector6d activeTrajectoryComponents(
+	const Vector6d& value,
+	const OTG6dofCartesianInterpolationMode mode) {
+	Vector6d active_value = Vector6d::Zero();
+	if (interpolatePosition(mode)) {
+		active_value.head<3>() = value.head<3>();
+	}
+	if (interpolateOrientation(mode)) {
+		active_value.tail<3>() = value.tail<3>();
+	}
+	return active_value;
+}
 }  // namespace
 
 OTG_6dof_cartesian::OTG_6dof_cartesian(const Vector3d& initial_position,
@@ -379,28 +419,52 @@ void OTG_6dof_cartesian::disableTrackingTargetLimits() {
 	_trackig->disableTargetLimits();
 }
 
+void OTG_6dof_cartesian::setTrajectoryInterpolationMode(
+	const OTG6dofCartesianInterpolationMode mode) {
+	if (_trajectory_interpolation_mode == mode) {
+		return;
+	}
+
+	_trajectory_interpolation_mode = mode;
+	_goal_reached = false;
+	_trackig->reset();
+	_otg->reset();
+}
+
 void OTG_6dof_cartesian::update() {
 	if (_goal_reached) {
 		return;
 	}
 	// compute next state and get result value
 	OutputParameter<6, EigenVector> previous_output = _output;
+	InputParameter<6, EigenVector> update_input = _input;
+	holdInactiveTrajectoryComponents(update_input,
+									 _trajectory_interpolation_mode);
 	if (_tracking_mode_enabled) {
 		TargetState<6, EigenVector> target_state;
-		target_state.position = _input.target_position;
-		target_state.velocity = _input.target_velocity;
-		target_state.acceleration = _input.target_acceleration;
-		_result_value = _trackig->update(target_state, _input, _output);
+		target_state.position = update_input.target_position;
+		target_state.velocity = update_input.target_velocity;
+		target_state.acceleration = update_input.target_acceleration;
+		_result_value = _trackig->update(target_state, update_input, _output);
 	} else {
-		_result_value = _otg->update(_input, _output);
+		_result_value = _otg->update(update_input, _output);
 	}
 
 	// if the goal is reached, either return if the current velocity is
 	// zero, or set a new goal to the current position with zero velocity
 	if (_result_value == Result::Finished) {
-		if (_output.new_velocity.norm() < 1e-3 &&
-			_input.target_velocity.norm() < 1e-6 &&
-			_input.target_acceleration.norm() < 1e-6) {
+		const bool active_trajectory_stopped =
+			activeTrajectoryComponents(
+				_output.new_velocity, _trajectory_interpolation_mode).norm() <
+				1e-3 &&
+			activeTrajectoryComponents(
+				update_input.target_velocity, _trajectory_interpolation_mode)
+					.norm() < 1e-6 &&
+			activeTrajectoryComponents(
+				update_input.target_acceleration, _trajectory_interpolation_mode)
+					.norm() < 1e-6;
+		if (active_trajectory_stopped) {
+			_output.pass_to_input(_input);
 			_goal_reached = true;
 		} else if (_tracking_mode_enabled) {
 			_output.pass_to_input(_input);

@@ -1,0 +1,7 @@
+# Higher-quality visual material for the 19-puma_singularity MuJoCo viewer.
+newmtl puma_hq
+Ka 0.25 0.25 0.25
+Kd 0.78 0.78 0.76
+Ks 0.35 0.35 0.35
+Ns 48
+illum 2

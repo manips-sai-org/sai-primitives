@@ -317,7 +317,7 @@ int main() {
 		robots[arm]->setTRobotBase(
 			sim->getRobotBaseTransform(config.robot_name));
 		robots[arm]->setQ(sim->getJointPositions(config.robot_name));
-		robots[arm]->updateModel();
+		robots[arm]->updateModel(true);
 
 		arm_states[arm].control_torques =
 			VectorXd::Zero(robots[arm]->dof());
@@ -391,7 +391,7 @@ void control(
 	vector<ArmControlRuntime> runtimes;
 	runtimes.reserve(kNumArms);
 	for (size_t arm = 0; arm < kNumArms; ++arm) {
-		robots[arm]->updateModel();
+		robots[arm]->updateModel(true);
 		runtimes.emplace_back(
 			robots[arm],
 			kArmConfigs[arm].use_aob_gain_correction);
@@ -407,7 +407,7 @@ void control(
 				sim->getJointPositions(kArmConfigs[arm].robot_name));
 			robots[arm]->setDq(
 				sim->getJointVelocities(kArmConfigs[arm].robot_name));
-			robots[arm]->updateModel();
+			robots[arm]->updateModel(true);
 			runtimes[arm].robot_controller->updateControllerTaskModels();
 		}
 
@@ -627,7 +627,7 @@ void simulation(shared_ptr<SaiSimulation::SaiSimulation> sim) {
 			auto sim_robot = sim_robots[arm];
 			sim_robot->setQ(sim->getJointPositions(config.robot_name));
 			sim_robot->setDq(sim->getJointVelocities(config.robot_name));
-			sim_robot->updateModel();
+			sim_robot->updateModel(true);
 
 			const Vector3d current_position =
 				sim_robot->positionInWorld(link_name);

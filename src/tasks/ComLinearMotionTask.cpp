@@ -151,17 +151,25 @@ void ComLinearMotionTask::updateTaskModel(const MatrixXd& N_prec) {
 	_projected_jacobian = _jacobian * _N_prec;
 	_current_task_range =
 		SaiModel::matrixRangeBasis(_projected_jacobian, _s_abs_tol);
-	_N = getConstRobotModel()->nullspaceMatrix(
-		_current_task_range.transpose() * _projected_jacobian);
+	const MatrixXd task_jacobian =
+		_current_task_range.transpose() * _projected_jacobian;
+	_N = _dynamic_decoupling_type == BOUNDED_CONDITION_NUMBER
+		? nullspaceMatrixWithMassInverse(
+			  task_jacobian, getConstRobotModel()->MRegInv(), _s_abs_tol)
+		: getConstRobotModel()->nullspaceMatrix(task_jacobian);
 }
 
 VectorXd ComLinearMotionTask::computeTorques(
 	const Eigen::VectorXd& tau_prec) {
 	VectorXd task_torques = computeTorques();
+	const MatrixXd& M_inv =
+		_dynamic_decoupling_type == BOUNDED_CONDITION_NUMBER
+			? getConstRobotModel()->MRegInv()
+			: getConstRobotModel()->MInv();
 	VectorXd disturbance_compensation =
 		(_current_task_range.transpose() * _projected_jacobian).transpose() *
 		_Lambda_modified * _current_task_range.transpose() * _jacobian *
-		getConstRobotModel()->MInv() * tau_prec;
+		M_inv * tau_prec;
 	return task_torques - disturbance_compensation;
 }
 
@@ -283,6 +291,19 @@ VectorXd ComLinearMotionTask::computeTorques() {
 			MatrixXd Lambda_inv =
 				_current_task_range.transpose() * _projected_jacobian *
 				M_inv_BIE *
+				(_current_task_range.transpose() * _projected_jacobian)
+					.transpose();
+			_Lambda_modified = Lambda_inv.llt().solve(
+				MatrixXd::Identity(Lambda_inv.rows(), Lambda_inv.rows()));
+			break;
+		}
+
+		case BOUNDED_CONDITION_NUMBER: {
+			const MatrixXd& M_inv_bounded =
+				getConstRobotModel()->MRegInv();
+			MatrixXd Lambda_inv =
+				_current_task_range.transpose() * _projected_jacobian *
+				M_inv_bounded *
 				(_current_task_range.transpose() * _projected_jacobian)
 					.transpose();
 			_Lambda_modified = Lambda_inv.llt().solve(

@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
 
 	auto robot = make_shared<SaiModel::SaiModel>(robot_file, false);
 	robot->setQ(sim->getJointPositions(robot_name));
-	robot->updateModel();
+	robot->updateModel(true);
 
 	ui_torques = VectorXd::Zero(robot->dof());
 	control_torques = VectorXd::Zero(robot->dof());
@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
 //------------------------------------------------------------------------------
 void control(shared_ptr<SaiModel::SaiModel> robot,
 			 shared_ptr<SaiSimulation::SaiSimulation> sim) {
-	robot->updateModel();
+	robot->updateModel(true);
 	const int dof = robot->dof();
 	MatrixXd N_prec = MatrixXd::Identity(dof, dof);
 
@@ -125,7 +125,7 @@ void control(shared_ptr<SaiModel::SaiModel> robot,
 
 		robot->setQ(sim->getJointPositions(robot_name));
 		robot->setDq(sim->getJointVelocities(robot_name));
-		robot->updateModel();
+		robot->updateModel(true);
 
 		// Update task models in priority order. The position task receives the
 		// centroidal angular momentum task nullspace as N_prec.

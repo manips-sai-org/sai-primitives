@@ -1,0 +1,18 @@
+{
+  "scenario": "knee_l",
+  "cycles": 2,
+  "passed": true,
+  "max_joint_speed": 0.440011294543,
+  "max_generalized_torque": 2.87761372362,
+  "max_torque_step_1ms": 0.096122323688,
+  "max_pelvis_position_error": 0.00311129507589,
+  "type1_steps": 12203,
+  "type2_steps": 0,
+  "transitions": 4,
+  "max_joint_limit_violation": 0,
+  "max_joint_velocity_limit_ratio": 0.0628587563632,
+  "max_position_error": 0.0319515015362,
+  "max_orientation_error": 0.0697527623397,
+  "final_position_error": 0.000330907825874,
+  "final_orientation_error": 0.000877169350526
+}
